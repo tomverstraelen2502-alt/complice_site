@@ -20,23 +20,44 @@
 
   document.title = `${p.nom} · Complice`;
 
-  // couleur(s) choisie(s) : la première en stock par défaut
-  const premiere = (q) => (q.couleurs.find((c) => c.stock > 0) || q.couleurs[0]).nom;
+  /* Couleur : les pièces sont faites sur commande, le client indique la teinte
+     voulue (nom ou numéro du nuancier). Dans un ensemble, une couleur par pièce,
+     et le modèle à choisir quand il y en a plusieurs (le bonnet du trio). */
   const parts = C.parties(p);
-  let choix = p.composants ? Object.fromEntries(parts.map((pt) => [pt.cle, C.premiereOpt(pt)])) : premiere(p);
-
-  // une pastille par couleur disponible, plus « Autre couleur » qui ouvre un champ texte
-  const autreTxt = {}; // clé -> texte saisi
-  const swatches = (opts, sel, cle) => `<div class="swatches">${opts.map((o) =>
-    `<button type="button" class="swatch" data-cle="${esc(cle)}" data-couleur="${esc(o.val)}" aria-pressed="${o.val === sel}"><i style="background:${esc(o.hex)}"></i>${esc(o.label)}</button>`).join("")}
-    <button type="button" class="swatch swatch-autre" data-cle="${esc(cle)}" data-autre="1" aria-pressed="${C.estAutre(sel)}"><i></i>Autre couleur</button></div>
-    <div class="autre-champ" data-pour="${esc(cle)}" ${C.estAutre(sel) ? "" : "hidden"}>
-      <label for="autre-${esc(cle) || "p"}">Quelle couleur ?</label>
-      <input id="autre-${esc(cle) || "p"}" data-cle="${esc(cle)}" maxlength="60" placeholder="Ex. : vert sapin, bleu nuit…" value="${esc(autreTxt[cle] || "")}">
-    </div>`;
-  const choixCouleurs = () => p.composants
-    ? parts.map((pt) => `<div><p class="label">${esc(pt.nom)}</p>${swatches(pt.opts, choix[pt.cle], pt.cle)}</div>`).join("")
-    : `<div><p class="label">Couleur</p>${swatches(p.couleurs.map((c) => ({ val: c.nom, label: c.nom, hex: c.hex })), choix, "")}</div>`;
+  const exemple = (laine) => (laine === "peruvian" ? "386 Olive Noir" : "218 Chinese Red");
+  const exemple2 = (laine) => (laine === "peruvian" ? "975 Dark Chocolate" : "101 Natural White");
+  const slots = p.composants
+    ? p.composants.map((c) => typeof c === "string"
+        ? { cle: c, nom: produit(c).nom, laine: produit(c).laine }
+        : { cle: c.cle, nom: c.nom, modeles: c.choix.map(produit), laine: produit(c.choix[0]).laine })
+    : [{ cle: "", nom: "Couleur", laine: p.laine }];
+  const txt = {};                                  // clé -> couleurs saisies (une par case)
+  // les cases de couleur d'une pièce : une seule, ou plusieurs si la création a des « teintes » (ex. mitaines Duo / Mono)
+  const pieceDe = (s) => (s.modeles ? produit(modele[s.cle]) : p.composants ? produit(s.cle) : p);
+  const teintesDe = (s) => pieceDe(s).teintes || [{ label: "Couleur souhaitée" }];
+  const texteDe = (s) => teintesDe(s).map((t, i) => {
+    const v = ((txt[s.cle] || [])[i] || "").trim();
+    return i === 0 ? v : `${v}${t.note ? ` (${t.note})` : ""}`;
+  }).join(" + ");
+  const modele = {};                               // clé -> id du modèle choisi
+  slots.forEach((s) => { if (s.modeles) modele[s.cle] = s.modeles[0].id; });
+  let choix;
+  function majChoix() {
+    if (!p.composants) { choix = C.AUTRE + texteDe(slots[0]); return; }
+    choix = {};
+    slots.forEach((s) => { choix[s.cle] = C.AUTRE + texteDe(s); if (s.modeles) choix[s.cle + "_modele"] = modele[s.cle]; });
+  }
+  majChoix();
+  const choixCouleurs = () => slots.map((s) => `
+    <div class="slot">
+      ${p.composants ? `<p class="label">${esc(s.nom)}</p>` : ""}
+      ${s.modeles ? `<div class="swatches">${s.modeles.map((q) => `<button type="button" class="swatch" data-modele="${esc(q.id)}" data-cle="${esc(s.cle)}" aria-pressed="${modele[s.cle] === q.id}">${esc(q.nom)}</button>`).join("")}</div>` : ""}
+      ${teintesDe(s).map((t, i) => `
+      <div class="autre-champ">
+        <label for="c-${esc(s.cle) || "p"}-${i}">${esc(t.label)} <span class="opt">(nom ou numéro du nuancier)</span></label>
+        <input id="c-${esc(s.cle) || "p"}-${i}" data-cle="${esc(s.cle)}" data-i="${i}" maxlength="60" placeholder="ex. ${i ? exemple2(s.laine) : exemple(s.laine)}" value="${esc((txt[s.cle] || [])[i] || "")}">
+      </div>`).join("")}
+    </div>`).join("");
   const statut = () => { const d = C.dispo(p, choix); return `<p class="status ${d.cls}" id="statut">${esc(d.txt)}</p>`; };
 
   const pieces = parts.reduce((s, pt) => s + (pt.prix || 0), 0);
@@ -61,11 +82,11 @@
           <ul class="details">${p.details.map((d) => `<li>${esc(d)}</li>`).join("")}</ul>
         </div>
         <div class="buy">
-          <div id="couleurs" class="buy">${choixCouleurs()}</div>
+          ${p.composants ? "" : `<p class="label">Couleur</p>`}
           <div class="autre-couleur">
-            <p class="label">Une autre couleur ?</p>
-            <p>Choisissez « Autre couleur » pour commander ce modèle dans une autre teinte, selon nos pelotes en stock. <a href="${esc(BOUTIQUE.nuancier)}" target="_blank" rel="noopener">Voir le nuancier Pernilla ↗</a></p>
+            <p>Chaque pièce est crochetée à la demande, dans la couleur de votre choix. Choisissez-la dans le nuancier : ${C.lainesDe(p).map((l) => `<a href="${esc(l.lien)}" target="_blank" rel="noopener">Voir le nuancier ${esc(l.nom)} ↗</a>`).join(" · ")}</p>
           </div>
+          <div id="couleurs" class="buy">${choixCouleurs()}</div>
           ${statut()}
           <div><button class="btn btn-olive" type="button" id="ajouter">Ajouter à ma commande</button></div>
         </div>
@@ -74,31 +95,30 @@
 
   C.carrousel($("[data-car]"));
 
-  const fixer = (cle, val) => { if (p.composants) choix = { ...choix, [cle]: val }; else choix = val; };
-  const valAutre = (cle) => C.AUTRE + (autreTxt[cle] || "").trim();
   $("#couleurs").addEventListener("click", (e) => {
-    const b = e.target.closest(".swatch");
+    const b = e.target.closest("[data-modele]");
     if (!b) return;
-    const cle = b.dataset.cle;
-    const champ = $(`.autre-champ[data-pour="${cle}"]`, $("#couleurs"));
-    if (b.dataset.autre) { fixer(cle, valAutre(cle)); champ.hidden = false; $("input", champ).focus(); }
-    else { fixer(cle, b.dataset.couleur); champ.hidden = true; }
-    b.parentElement.querySelectorAll(".swatch").forEach((s) => s.setAttribute("aria-pressed", String(s === b)));
-    $("#statut").outerHTML = statut();
+    modele[b.dataset.cle] = b.dataset.modele;
+    delete txt[b.dataset.cle];                     // autre modèle : autres cases de couleur
+    $("#couleurs").innerHTML = choixCouleurs();
+    majChoix();
   });
   $("#couleurs").addEventListener("input", (e) => {
     const cle = e.target.dataset.cle;
     if (cle === undefined) return;
-    autreTxt[cle] = e.target.value;
-    fixer(cle, valAutre(cle));
+    (txt[cle] = txt[cle] || [])[Number(e.target.dataset.i) || 0] = e.target.value;
     e.target.classList.remove("manque");
+    majChoix();
   });
 
   $("#ajouter").addEventListener("click", () => {
     // une « autre couleur » choisie doit être précisée
-    const vide = [...document.querySelectorAll(".autre-champ:not([hidden]) input")].find((i) => !i.value.trim());
+    const vide = [...document.querySelectorAll("#couleurs input")].find((i) => !i.value.trim());
     if (vide) { vide.classList.add("manque"); vide.focus(); C.toast("Indiquez la couleur souhaitée"); return; }
+    majChoix();
     C.ajouter(p.id, choix);
+    document.querySelectorAll("#couleurs input").forEach((i) => (i.value = ""));
+    Object.keys(txt).forEach((k) => delete txt[k]);
     C.toast(`${esc(p.nom)} ajouté · <a href="index.html#commander">Voir ma commande</a>`);
   });
 
